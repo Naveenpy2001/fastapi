@@ -1,0 +1,1487 @@
+================================================================================
+        COMPLETE GUIDE: FastAPI + PostgreSQL + Microservices
+        Every Line, Every Word, Every Concept Explained
+================================================================================
+
+TABLE OF CONTENTS
+-----------------
+1.  What is FastAPI?
+2.  What is PostgreSQL?
+3.  Project Setup & Installation
+4.  Connecting FastAPI to PostgreSQL
+5.  Database Models (SQLAlchemy)
+6.  Schemas (Pydantic)
+7.  CRUD Operations - Functions Explained Line by Line
+8.  Calling PostgreSQL Stored Procedures & Functions
+9.  Raw SQL Queries
+10. Routers & Endpoints (GET, POST, PUT, DELETE, PATCH)
+11. Dependency Injection
+12. Middleware
+13. Background Tasks
+14. Authentication (JWT Tokens)
+15. File Uploads
+16. Error Handling
+17. Microservices with FastAPI
+18. Async vs Sync - When to Use Which
+19. Common Decorators & Keywords Explained
+20. Full Working Example Project
+
+================================================================================
+1. WHAT IS FastAPI?
+================================================================================
+
+FastAPI is a modern, fast (high-performance) web framework for building APIs
+with Python 3.7+ based on standard Python type hints.
+
+WHY USE FastAPI?
+  - Extremely fast (comparable to Node.js and Go)
+  - Automatic interactive docs (Swagger UI at /docs)
+  - Automatic data validation using Pydantic
+  - Async support built-in
+  - Easy dependency injection
+  - Based on OpenAPI and JSON Schema standards
+
+COMPARISON:
+  Django    → Full framework, batteries included, slower for APIs
+  Flask     → Lightweight, no type hints, manual validation
+  FastAPI   → Modern, fast, type-safe, async-first ✓
+
+
+================================================================================
+2. WHAT IS PostgreSQL?
+================================================================================
+
+PostgreSQL is a powerful, open-source relational database system.
+It supports:
+  - SQL (Structured Query Language)
+  - Stored Procedures (execute server-side logic)
+  - Functions (return values from server-side logic)
+  - Triggers (auto-execute on events)
+  - JSONB (store JSON data natively)
+  - Full-text search
+  - Transactions (ACID compliant)
+
+
+================================================================================
+3. PROJECT SETUP & INSTALLATION
+================================================================================
+
+STEP 1: Create virtual environment
+------------------------------------
+  python -m venv venv
+  
+  WORD EXPLANATION:
+    python     → Calls the Python interpreter
+    -m         → Flag: "run a module as a script"
+    venv       → The module name for virtual environments
+    venv       → The name of the folder to create
+  
+  # Activate it:
+  source venv/bin/activate        # Linux/Mac
+  venv\Scripts\activate           # Windows
+
+
+STEP 2: Install required packages
+------------------------------------
+  pip install fastapi uvicorn sqlalchemy psycopg2-binary alembic pydantic python-jose passlib python-multipart
+
+  PACKAGE EXPLANATIONS:
+    fastapi          → The web framework itself
+    uvicorn          → ASGI server that runs FastAPI apps
+                       (ASGI = Asynchronous Server Gateway Interface)
+    sqlalchemy       → ORM (Object Relational Mapper) — maps Python classes to DB tables
+    psycopg2-binary  → PostgreSQL adapter/driver for Python
+    alembic          → Database migration tool (tracks schema changes)
+    pydantic         → Data validation library (FastAPI uses this internally)
+    python-jose      → JWT (JSON Web Token) library for authentication
+    passlib          → Password hashing library
+    python-multipart → Required for file uploads in FastAPI
+
+
+STEP 3: Project folder structure
+------------------------------------
+  my_project/
+  │
+  ├── main.py              ← Entry point of the app
+  ├── database.py          ← DB connection setup
+  ├── models.py            ← SQLAlchemy table models
+  ├── schemas.py           ← Pydantic validation schemas
+  ├── crud.py              ← Database operations (functions)
+  ├── routers/
+  │   ├── users.py         ← User-related endpoints
+  │   └── products.py      ← Product-related endpoints
+  ├── middleware.py        ← Custom middleware
+  └── requirements.txt     ← All package names + versions
+
+
+================================================================================
+4. CONNECTING FastAPI TO PostgreSQL
+================================================================================
+
+FILE: database.py
+------------------
+
+  from sqlalchemy import create_engine
+  from sqlalchemy.ext.declarative import declarative_base
+  from sqlalchemy.orm import sessionmaker
+
+  WORD-BY-WORD EXPLANATION:
+    from sqlalchemy          → Import FROM the sqlalchemy package
+    import create_engine     → Import the create_engine function
+                               (engine = connection manager to your database)
+    declarative_base         → A function that returns a Base class
+                               (all your models will inherit from this Base)
+    sessionmaker             → A factory that creates Session objects
+                               (Session = your "conversation" with the database)
+
+
+  DATABASE_URL = "postgresql://username:password@localhost:5432/mydb"
+
+  WORD-BY-WORD EXPLANATION:
+    "postgresql://"   → Protocol: tells SQLAlchemy to use PostgreSQL
+    username          → Your PostgreSQL username (e.g., postgres)
+    :password         → Your PostgreSQL password
+    @localhost        → The host where PostgreSQL is running
+                        (localhost = your own machine)
+    :5432             → The port PostgreSQL listens on (default is 5432)
+    /mydb             → The name of your database
+
+
+  engine = create_engine(DATABASE_URL)
+
+  WORD-BY-WORD EXPLANATION:
+    engine           → Variable to store the engine object
+    create_engine()  → Function that creates a connection pool to the database
+                       It does NOT connect immediately — it's lazy
+    DATABASE_URL     → The connection string defined above
+
+
+  SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+  WORD-BY-WORD EXPLANATION:
+    SessionLocal     → A class (factory) used to create individual sessions
+    sessionmaker()   → Creates that factory/class
+    autocommit=False → Don't automatically save changes to DB
+                       (we want to manually call .commit())
+    autoflush=False  → Don't automatically send pending SQL to DB before queries
+                       (gives us more control)
+    bind=engine      → Link this session factory to our database engine
+
+
+  Base = declarative_base()
+
+  EXPLANATION:
+    Base   → The base class that all our database models will inherit from
+             This is how SQLAlchemy knows our models are database tables
+
+
+  # Dependency — used in routers to get a DB session
+  def get_db():
+      db = SessionLocal()    # Create a new session
+      try:
+          yield db           # Give the session to the route function
+      finally:
+          db.close()         # Always close session when done
+
+  WORD-BY-WORD EXPLANATION:
+    def get_db():    → Define a function called get_db (get database)
+    db = SessionLocal() → Instantiate a new database session
+    try:             → Start a try block (if anything fails, finally still runs)
+    yield db         → Pause here and hand db to whoever called get_db()
+                       "yield" makes this a GENERATOR function
+                       FastAPI uses this for dependency injection
+    finally:         → This block ALWAYS runs, even if there's an error
+    db.close()       → Close the DB connection to free up resources
+
+
+================================================================================
+5. DATABASE MODELS (SQLAlchemy)
+================================================================================
+
+FILE: models.py
+----------------
+
+  from sqlalchemy import Column, Integer, String, Boolean, Float, DateTime, ForeignKey, Text
+  from sqlalchemy.orm import relationship
+  from sqlalchemy.sql import func
+  from database import Base
+
+  EXPLANATION:
+    Column       → Defines a column in a database table
+    Integer      → Data type: whole numbers (1, 2, 3...)
+    String       → Data type: text with max length (VARCHAR in SQL)
+    Boolean      → Data type: True or False
+    Float        → Data type: decimal numbers (3.14)
+    DateTime     → Data type: date + time
+    ForeignKey   → Links one table to another
+    Text         → Data type: unlimited length text
+    relationship → Defines relationship between two models (ORM-level, not DB-level)
+    func         → SQL functions like func.now() for current timestamp
+    Base         → Our base class from database.py
+
+
+  class User(Base):
+      __tablename__ = "users"
+
+  WORD-BY-WORD:
+    class User      → Define a Python class named User
+    (Base)          → User inherits from Base
+                      This tells SQLAlchemy: "this class IS a database table"
+    __tablename__   → Special SQLAlchemy attribute
+    = "users"       → The actual table name in PostgreSQL will be "users"
+
+
+      id = Column(Integer, primary_key=True, index=True)
+
+  WORD-BY-WORD:
+    id              → Column name (will be column "id" in DB)
+    Column(...)     → Declare this as a database column
+    Integer         → Data type is integer
+    primary_key=True → This is the primary key (unique identifier for each row)
+    index=True      → Create a DB index on this column (makes lookups faster)
+
+
+      username = Column(String(50), unique=True, nullable=False)
+
+  WORD-BY-WORD:
+    String(50)      → VARCHAR(50) in SQL — max 50 characters
+    unique=True     → No two rows can have the same username
+    nullable=False  → This column CANNOT be NULL (it's required)
+
+
+      email = Column(String(100), unique=True, index=True)
+      password = Column(String(255))
+      is_active = Column(Boolean, default=True)
+
+  WORD-BY-WORD:
+    default=True    → If no value provided, default to True
+
+
+      created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+  WORD-BY-WORD:
+    DateTime(timezone=True)  → Store date+time WITH timezone info
+    server_default           → Default value set by the DATABASE SERVER (not Python)
+    func.now()               → PostgreSQL's NOW() function — current timestamp
+
+
+      posts = relationship("Post", back_populates="author")
+
+  WORD-BY-WORD:
+    relationship()    → Define ORM-level relationship (Python only, not a DB column)
+    "Post"            → The related model (use string to avoid circular imports)
+    back_populates    → The name of the attribute on the OTHER model that points back
+                        This creates a two-way relationship
+
+
+  class Post(Base):
+      __tablename__ = "posts"
+
+      id = Column(Integer, primary_key=True, index=True)
+      title = Column(String(200), nullable=False)
+      content = Column(Text)
+      user_id = Column(Integer, ForeignKey("users.id"))
+
+  WORD-BY-WORD:
+    ForeignKey("users.id")  → This column references the "id" column in "users" table
+                               "users.id" = tablename.columnname
+
+
+      author = relationship("User", back_populates="posts")
+
+
+================================================================================
+6. SCHEMAS (Pydantic)
+================================================================================
+
+Schemas define what data COMES IN (request body) and GOES OUT (response).
+They are different from models — models define DB structure, schemas define API structure.
+
+FILE: schemas.py
+-----------------
+
+  from pydantic import BaseModel, EmailStr, validator
+  from typing import Optional, List
+  from datetime import datetime
+
+  EXPLANATION:
+    BaseModel    → All Pydantic models inherit from this
+    EmailStr     → Special string type that validates email format
+    validator    → Decorator to add custom validation logic
+    Optional     → Field is not required (can be None)
+    List         → A list of items
+    datetime     → Python's datetime type
+
+
+  # Schema for CREATING a user (input)
+  class UserCreate(BaseModel):
+      username: str
+      email: EmailStr
+      password: str
+
+  WORD-BY-WORD:
+    class UserCreate  → Name of the schema (convention: ModelName + action)
+    (BaseModel)       → Inherits Pydantic's BaseModel
+    username: str     → Field "username" must be a string
+    email: EmailStr   → Field "email" must be a valid email address
+    password: str     → Field "password" must be a string
+
+  # Schema for READING a user (output/response)
+  class UserResponse(BaseModel):
+      id: int
+      username: str
+      email: str
+      is_active: bool
+      created_at: datetime
+
+      class Config:
+          orm_mode = True   # In Pydantic v2: from_attributes = True
+
+  WORD-BY-WORD:
+    class Config       → Inner class for Pydantic configuration
+    orm_mode = True    → Allow Pydantic to read data from SQLAlchemy model objects
+                         Without this, Pydantic can only read from dicts, not ORM objects
+                         In Pydantic v2 use: model_config = ConfigDict(from_attributes=True)
+
+
+  # Schema with Optional fields (for UPDATE operations)
+  class UserUpdate(BaseModel):
+      username: Optional[str] = None
+      email: Optional[EmailStr] = None
+      password: Optional[str] = None
+
+  WORD-BY-WORD:
+    Optional[str]   → This field can be a string OR None
+    = None          → Default value is None (not required in request)
+
+
+  # Custom validator example
+  class UserCreate(BaseModel):
+      username: str
+      password: str
+
+      @validator('password')
+      def password_must_be_strong(cls, v):
+          if len(v) < 8:
+              raise ValueError('Password must be at least 8 characters')
+          return v
+
+  WORD-BY-WORD:
+    @validator('password')    → Run this function whenever 'password' field is validated
+    def password_must_be_strong  → Name of the validator function
+    cls                       → Class method — refers to the schema class itself
+    v                         → The actual value submitted for the field
+    raise ValueError(...)     → Reject the value with this error message
+    return v                  → Accept the value and return it
+
+
+================================================================================
+7. CRUD OPERATIONS — FUNCTIONS EXPLAINED LINE BY LINE
+================================================================================
+
+CRUD = Create, Read, Update, Delete — the four basic database operations.
+
+FILE: crud.py
+--------------
+
+  from sqlalchemy.orm import Session
+  from sqlalchemy import text
+  import models, schemas
+  from passlib.context import CryptContext
+
+  pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+  WORD-BY-WORD:
+    CryptContext         → Password hashing manager
+    schemes=["bcrypt"]   → Use bcrypt algorithm for hashing (very secure)
+    deprecated="auto"    → Automatically handle deprecated hash schemes
+
+
+  # ─────────────────────────────────────────────────
+  # CREATE — Insert a new record
+  # ─────────────────────────────────────────────────
+
+  def create_user(db: Session, user: schemas.UserCreate):
+      hashed_password = pwd_context.hash(user.password)
+      db_user = models.User(
+          username=user.username,
+          email=user.email,
+          password=hashed_password
+      )
+      db.add(db_user)
+      db.commit()
+      db.refresh(db_user)
+      return db_user
+
+  LINE-BY-LINE EXPLANATION:
+
+  def create_user(db: Session, user: schemas.UserCreate):
+    → Define function create_user
+    → db: Session      = expects a SQLAlchemy Session object (DB connection)
+    → user: schemas.UserCreate = expects validated input from UserCreate schema
+
+  hashed_password = pwd_context.hash(user.password)
+    → Hash the plain text password before storing
+    → NEVER store plain text passwords!
+    → user.password = the raw password from the request
+    → pwd_context.hash() = converts it to a secure hash like:
+      "$2b$12$KIX0abcdef..."
+
+  db_user = models.User(username=user.username, email=user.email, password=hashed_password)
+    → Create a new User MODEL instance (but NOT saved to DB yet)
+    → This is just a Python object at this point
+
+  db.add(db_user)
+    → Stage the new user for insertion
+    → Adds it to the session's "pending changes" list
+
+  db.commit()
+    → Actually SAVE to the database (executes INSERT SQL)
+    → If this fails, nothing is saved (transaction safety)
+
+  db.refresh(db_user)
+    → Reload db_user from the database
+    → Needed to get auto-generated values like id, created_at
+
+  return db_user
+    → Return the created user (with id populated)
+
+
+  # ─────────────────────────────────────────────────
+  # READ — Get one or many records
+  # ─────────────────────────────────────────────────
+
+  def get_user(db: Session, user_id: int):
+      return db.query(models.User).filter(models.User.id == user_id).first()
+
+  LINE-BY-LINE:
+    db.query(models.User)           → Start a SELECT query on the User table
+    .filter(models.User.id == user_id) → Add WHERE id = user_id
+    .first()                        → Return the FIRST result (or None if not found)
+
+  OTHER FILTER OPTIONS:
+    .all()                          → Return ALL matching rows as a list
+    .count()                        → Return the COUNT of matching rows
+    .filter(models.User.is_active == True)  → WHERE is_active = TRUE
+    .filter(models.User.username.like("%john%"))  → WHERE username LIKE '%john%'
+    .order_by(models.User.created_at.desc())     → ORDER BY created_at DESC
+    .offset(10).limit(5)            → OFFSET 10 LIMIT 5 (pagination)
+
+
+  def get_users(db: Session, skip: int = 0, limit: int = 100):
+      return db.query(models.User).offset(skip).limit(limit).all()
+
+  WORD-BY-WORD:
+    skip: int = 0    → Parameter with default value 0 (how many records to skip)
+    limit: int = 100 → Parameter with default value 100 (max records to return)
+    .offset(skip)    → SQL: OFFSET — skip this many rows from the start
+    .limit(limit)    → SQL: LIMIT — return at most this many rows
+
+
+  # ─────────────────────────────────────────────────
+  # UPDATE — Modify an existing record
+  # ─────────────────────────────────────────────────
+
+  def update_user(db: Session, user_id: int, user_data: schemas.UserUpdate):
+      db_user = db.query(models.User).filter(models.User.id == user_id).first()
+      if not db_user:
+          return None
+      update_data = user_data.dict(exclude_unset=True)
+      for key, value in update_data.items():
+          setattr(db_user, key, value)
+      db.commit()
+      db.refresh(db_user)
+      return db_user
+
+  LINE-BY-LINE:
+    if not db_user: return None
+      → If no user found with that ID, return None (caller handles the 404 error)
+
+    user_data.dict(exclude_unset=True)
+      → Convert Pydantic schema to dict
+      → exclude_unset=True means: ONLY include fields the user actually sent
+        Example: if request only sent {"username": "John"}, this returns {"username": "John"}
+        It does NOT include email or password (they weren't sent)
+
+    for key, value in update_data.items():
+      → Loop through each field that was provided
+
+    setattr(db_user, key, value)
+      → Dynamically set attribute on the model
+      → setattr(obj, "username", "John") is the same as obj.username = "John"
+      → We use setattr because we don't know which fields will be updated ahead of time
+
+
+  # ─────────────────────────────────────────────────
+  # DELETE — Remove a record
+  # ─────────────────────────────────────────────────
+
+  def delete_user(db: Session, user_id: int):
+      db_user = db.query(models.User).filter(models.User.id == user_id).first()
+      if not db_user:
+          return None
+      db.delete(db_user)
+      db.commit()
+      return db_user
+
+  LINE-BY-LINE:
+    db.delete(db_user)   → Mark this object for deletion
+    db.commit()          → Execute DELETE SQL
+    return db_user       → Return the deleted user data (useful for confirmation)
+
+
+================================================================================
+8. CALLING PostgreSQL STORED PROCEDURES AND FUNCTIONS
+================================================================================
+
+PostgreSQL supports:
+  a) FUNCTIONS     → Return a value; can be called with SELECT
+  b) PROCEDURES    → Don't return values; use CALL; can manage transactions
+  c) TRIGGERS      → Auto-called on INSERT/UPDATE/DELETE
+
+─────────────────────────────────────────
+8a. CREATE A PostgreSQL FUNCTION (in PostgreSQL)
+─────────────────────────────────────────
+
+  -- In your PostgreSQL database, run this SQL:
+  CREATE OR REPLACE FUNCTION get_user_count()
+  RETURNS INTEGER AS $$
+  BEGIN
+      RETURN (SELECT COUNT(*) FROM users);
+  END;
+  $$ LANGUAGE plpgsql;
+
+  SQL EXPLANATION:
+    CREATE OR REPLACE FUNCTION  → Create function; if it exists, replace it
+    get_user_count()            → Function name (no parameters in this case)
+    RETURNS INTEGER             → This function returns an integer
+    AS $$                       → Start the function body ($$ is a delimiter)
+    BEGIN ... END;              → The function body
+    RETURN (SELECT COUNT(*) FROM users)  → Return the count of users
+    $$ LANGUAGE plpgsql         → Written in PL/pgSQL (PostgreSQL's procedural language)
+
+
+─────────────────────────────────────────
+8b. CALL A FUNCTION FROM FastAPI (Python)
+─────────────────────────────────────────
+
+  # In crud.py:
+  from sqlalchemy import text
+
+  def call_get_user_count(db: Session):
+      result = db.execute(text("SELECT get_user_count()"))
+      count = result.scalar()
+      return count
+
+  LINE-BY-LINE:
+    from sqlalchemy import text
+      → Import "text" — used to write raw SQL safely
+
+    db.execute(text("SELECT get_user_count()"))
+      → Execute a raw SQL query
+      → text() wraps the string so SQLAlchemy handles it safely
+      → "SELECT get_user_count()" = SQL to call the function
+
+    result.scalar()
+      → Get a single value from the result
+      → Use scalar() when the query returns one value (like a count)
+      → Use .fetchone() for one row
+      → Use .fetchall() for all rows
+
+
+─────────────────────────────────────────
+8c. FUNCTION WITH PARAMETERS
+─────────────────────────────────────────
+
+  -- PostgreSQL function:
+  CREATE OR REPLACE FUNCTION get_user_by_email(p_email VARCHAR)
+  RETURNS TABLE(id INT, username VARCHAR, email VARCHAR) AS $$
+  BEGIN
+      RETURN QUERY SELECT u.id, u.username, u.email FROM users u WHERE u.email = p_email;
+  END;
+  $$ LANGUAGE plpgsql;
+
+  SQL EXPLANATION:
+    p_email VARCHAR           → Parameter (prefix p_ is convention for "parameter")
+    RETURNS TABLE(...)        → This function returns multiple columns/rows
+    RETURN QUERY SELECT ...   → Execute a query and return its results
+
+
+  # Calling it in Python:
+  def call_get_user_by_email(db: Session, email: str):
+      query = text("SELECT * FROM get_user_by_email(:email)")
+      result = db.execute(query, {"email": email})
+      rows = result.fetchall()
+      return rows
+
+  LINE-BY-LINE:
+    text("SELECT * FROM get_user_by_email(:email)")
+      → Raw SQL with a named placeholder :email
+      → NEVER concatenate user input directly! That causes SQL injection attacks.
+
+    db.execute(query, {"email": email})
+      → Execute the query AND pass parameters as a dictionary
+      → SQLAlchemy safely replaces :email with the actual value
+
+
+─────────────────────────────────────────
+8d. CREATE AND CALL A STORED PROCEDURE
+─────────────────────────────────────────
+
+  -- PostgreSQL procedure (PostgreSQL 11+):
+  CREATE OR REPLACE PROCEDURE deactivate_user(p_user_id INT)
+  LANGUAGE plpgsql
+  AS $$
+  BEGIN
+      UPDATE users SET is_active = FALSE WHERE id = p_user_id;
+      COMMIT;
+  END;
+  $$;
+
+  SQL EXPLANATION:
+    CREATE OR REPLACE PROCEDURE  → Create a procedure (not a function)
+    COMMIT;                       → Procedures can manage their own transactions
+
+
+  # Calling a procedure in Python:
+  def call_deactivate_user(db: Session, user_id: int):
+      db.execute(text("CALL deactivate_user(:user_id)"), {"user_id": user_id})
+      db.commit()
+
+  WORD-BY-WORD:
+    "CALL deactivate_user(:user_id)"  → SQL CALL syntax for procedures
+    {"user_id": user_id}              → Pass the Python variable safely
+
+
+─────────────────────────────────────────
+8e. USING ORM-LEVEL FUNCTION CALLS
+─────────────────────────────────────────
+
+  from sqlalchemy import func
+
+  def get_user_count_orm(db: Session):
+      count = db.query(func.count(models.User.id)).scalar()
+      return count
+
+  WORD-BY-WORD:
+    func.count(...)   → SQLAlchemy wrapper for SQL COUNT() function
+    func.sum(...)     → SQL SUM()
+    func.avg(...)     → SQL AVG()
+    func.max(...)     → SQL MAX()
+    func.min(...)     → SQL MIN()
+    func.now()        → SQL NOW()
+    .scalar()         → Get the single value from the result
+
+
+─────────────────────────────────────────
+8f. RAW SQL QUERIES (Advanced)
+─────────────────────────────────────────
+
+  def complex_query(db: Session, min_age: int, city: str):
+      sql = text("""
+          SELECT u.id, u.username, p.title
+          FROM users u
+          JOIN posts p ON p.user_id = u.id
+          WHERE u.age >= :min_age
+          AND u.city = :city
+          ORDER BY p.created_at DESC
+          LIMIT 10
+      """)
+      result = db.execute(sql, {"min_age": min_age, "city": city})
+      return result.mappings().all()
+
+  WORD-BY-WORD:
+    text(""" ... """)      → Multi-line raw SQL string
+    :min_age, :city        → Named bind parameters (safe, no SQL injection)
+    result.mappings()      → Return results as dict-like objects (column_name: value)
+    .all()                 → Fetch all rows
+
+
+================================================================================
+9. ROUTERS & ENDPOINTS — COMPLETE HTTP METHODS
+================================================================================
+
+FILE: routers/users.py
+-----------------------
+
+  from fastapi import APIRouter, Depends, HTTPException, status, Query, Path
+  from sqlalchemy.orm import Session
+  import crud, schemas
+  from database import get_db
+  from typing import List
+
+  EXPLANATION:
+    APIRouter        → Mini-app for grouping related routes
+    Depends          → FastAPI's dependency injection system
+    HTTPException    → Raise HTTP errors (404, 400, etc.)
+    status           → HTTP status code constants (status.HTTP_200_OK, etc.)
+    Query            → Declare query parameters with validation
+    Path             → Declare path parameters with validation
+
+
+  router = APIRouter(
+      prefix="/users",
+      tags=["Users"],
+      responses={404: {"description": "Not found"}}
+  )
+
+  WORD-BY-WORD:
+    APIRouter()      → Create a new router object
+    prefix="/users"  → All routes in this router start with /users
+                       So @router.get("/") becomes GET /users/
+                       And @router.get("/{id}") becomes GET /users/{id}
+    tags=["Users"]   → Group these routes under "Users" in Swagger docs
+    responses={...}  → Default response descriptions for this router
+
+
+  ─────────────────────────────
+  GET — Read/Retrieve Data
+  ─────────────────────────────
+
+  @router.get("/", response_model=List[schemas.UserResponse])
+  def read_users(
+      skip: int = Query(default=0, ge=0, description="Records to skip"),
+      limit: int = Query(default=10, le=100, description="Max records"),
+      db: Session = Depends(get_db)
+  ):
+      users = crud.get_users(db, skip=skip, limit=limit)
+      return users
+
+  LINE-BY-LINE:
+    @router.get("/")
+      → Register this function as a GET endpoint at /users/
+      → GET is used to RETRIEVE data (never to create or delete)
+
+    response_model=List[schemas.UserResponse]
+      → FastAPI will validate and filter the response using this schema
+      → List[...] means the response is a list of UserResponse objects
+      → This also auto-generates the API docs
+
+    skip: int = Query(default=0, ge=0, ...)
+      → skip is a QUERY PARAMETER (comes in URL like ?skip=5)
+      → default=0 → default value if not provided
+      → ge=0 → "greater than or equal to 0" (validation)
+      → le=100 → "less than or equal to 100"
+      → description → Shown in Swagger docs
+
+    db: Session = Depends(get_db)
+      → Dependency injection: FastAPI calls get_db() and passes the result
+      → This automatically gives us a DB session
+      → FastAPI also automatically closes it after the request
+
+
+  @router.get("/{user_id}", response_model=schemas.UserResponse)
+  def read_user(
+      user_id: int = Path(..., gt=0, description="The ID of the user"),
+      db: Session = Depends(get_db)
+  ):
+      user = crud.get_user(db, user_id=user_id)
+      if user is None:
+          raise HTTPException(
+              status_code=status.HTTP_404_NOT_FOUND,
+              detail=f"User with id {user_id} not found"
+          )
+      return user
+
+  WORD-BY-WORD:
+    "/{user_id}"        → Path parameter in curly braces
+    user_id: int        → Path parameter declared with type
+    Path(...)           → Declare as a path parameter with validation
+    ...                 → Required (Ellipsis means "no default, required")
+    gt=0                → "greater than 0" (validation)
+    HTTPException(...)  → Raise an HTTP error
+    status_code=404     → HTTP 404 = Not Found
+    detail=...          → Error message sent to the client
+
+
+  ─────────────────────────────
+  POST — Create Data
+  ─────────────────────────────
+
+  @router.post("/", response_model=schemas.UserResponse, status_code=status.HTTP_201_CREATED)
+  def create_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
+      existing = crud.get_user_by_email(db, email=user.email)
+      if existing:
+          raise HTTPException(
+              status_code=status.HTTP_400_BAD_REQUEST,
+              detail="Email already registered"
+          )
+      return crud.create_user(db=db, user=user)
+
+  WORD-BY-WORD:
+    @router.post("/")          → POST endpoint — used to CREATE new data
+    status_code=201            → HTTP 201 = Created (more accurate than 200 for creation)
+    user: schemas.UserCreate   → Request body — FastAPI parses and validates JSON body
+                                 (body parameter, not query or path)
+    status.HTTP_201_CREATED    → FastAPI's named constant for status code 201
+    status.HTTP_400_BAD_REQUEST → 400 = Bad Request (client sent invalid data)
+
+
+  ─────────────────────────────
+  PUT — Full Update
+  ─────────────────────────────
+
+  @router.put("/{user_id}", response_model=schemas.UserResponse)
+  def update_user(user_id: int, user: schemas.UserUpdate, db: Session = Depends(get_db)):
+      updated = crud.update_user(db, user_id=user_id, user_data=user)
+      if not updated:
+          raise HTTPException(status_code=404, detail="User not found")
+      return updated
+
+  EXPLANATION:
+    PUT    → Full replacement of a resource (all fields expected)
+    PATCH  → Partial update (only provided fields are updated)
+    Use PUT when client sends ALL fields
+    Use PATCH when client sends SOME fields
+
+
+  ─────────────────────────────
+  PATCH — Partial Update
+  ─────────────────────────────
+
+  @router.patch("/{user_id}", response_model=schemas.UserResponse)
+  def partial_update_user(user_id: int, user: schemas.UserUpdate, db: Session = Depends(get_db)):
+      updated = crud.update_user(db, user_id=user_id, user_data=user)
+      if not updated:
+          raise HTTPException(status_code=404, detail="User not found")
+      return updated
+
+
+  ─────────────────────────────
+  DELETE — Remove Data
+  ─────────────────────────────
+
+  @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+  def delete_user(user_id: int, db: Session = Depends(get_db)):
+      deleted = crud.delete_user(db, user_id=user_id)
+      if not deleted:
+          raise HTTPException(status_code=404, detail="User not found")
+
+  WORD-BY-WORD:
+    HTTP_204_NO_CONTENT  → 204 = Success but no content to return
+                           Standard response for DELETE operations
+    No return statement  → Nothing is returned (204 means empty body)
+
+
+================================================================================
+10. MAIN.PY — PUTTING IT ALL TOGETHER
+================================================================================
+
+FILE: main.py
+--------------
+
+  from fastapi import FastAPI
+  from fastapi.middleware.cors import CORSMiddleware
+  from routers import users, products
+  from database import engine, Base
+
+  Base.metadata.create_all(bind=engine)
+
+  WORD-BY-WORD:
+    Base.metadata            → SQLAlchemy metadata object that tracks all models
+    .create_all(bind=engine) → Create ALL tables in the database if they don't exist
+                               This reads your model definitions and runs CREATE TABLE SQL
+
+
+  app = FastAPI(
+      title="My API",
+      description="A comprehensive FastAPI application",
+      version="1.0.0",
+      docs_url="/docs",
+      redoc_url="/redoc"
+  )
+
+  WORD-BY-WORD:
+    FastAPI()           → Create the FastAPI application instance
+    title               → Shown in Swagger docs
+    description         → Shown in Swagger docs
+    version             → API version string
+    docs_url="/docs"    → URL for Swagger UI (interactive docs)
+    redoc_url="/redoc"  → URL for ReDoc (alternative docs UI)
+
+
+  app.add_middleware(
+      CORSMiddleware,
+      allow_origins=["http://localhost:3000", "https://myapp.com"],
+      allow_credentials=True,
+      allow_methods=["*"],
+      allow_headers=["*"]
+  )
+
+  WORD-BY-WORD:
+    CORSMiddleware        → Cross-Origin Resource Sharing middleware
+    CORS is needed when:  → Your frontend (React/Vue) and backend are on different ports
+    allow_origins=[...]   → List of allowed frontend URLs
+    allow_credentials=True → Allow cookies/auth headers
+    allow_methods=["*"]   → Allow all HTTP methods (GET, POST, PUT, DELETE, etc.)
+    allow_headers=["*"]   → Allow all headers
+    "*" means "all"
+
+
+  app.include_router(users.router)
+  app.include_router(products.router, prefix="/api/v1")
+
+  WORD-BY-WORD:
+    include_router()     → Register a router with the main app
+    prefix="/api/v1"     → Add extra prefix: routes become /api/v1/products/...
+
+
+  @app.get("/")
+  def root():
+      return {"message": "Welcome to the API", "status": "running"}
+
+  @app.on_event("startup")
+  async def startup_event():
+      print("Application started!")
+
+  @app.on_event("shutdown")
+  async def shutdown_event():
+      print("Application shutting down!")
+
+  WORD-BY-WORD:
+    @app.on_event("startup")   → Run this function when the app STARTS
+    @app.on_event("shutdown")  → Run this function when the app STOPS
+    These are useful for:      → Opening/closing DB connections, loading ML models, etc.
+
+
+  # Run the server:
+  # uvicorn main:app --reload --host 0.0.0.0 --port 8000
+  
+  WORD-BY-WORD:
+    uvicorn     → The ASGI server
+    main        → The filename (main.py)
+    :app        → The FastAPI instance variable name inside main.py
+    --reload    → Auto-restart when code changes (use only in development!)
+    --host 0.0.0.0  → Listen on all network interfaces (not just localhost)
+    --port 8000 → Listen on port 8000
+
+
+================================================================================
+11. DEPENDENCY INJECTION
+================================================================================
+
+Dependency Injection = "I need X to work. Please provide X for me."
+FastAPI handles this automatically with Depends().
+
+  # Simple dependency
+  def get_current_user(token: str, db: Session = Depends(get_db)):
+      user = verify_token(token)
+      if not user:
+          raise HTTPException(status_code=401, detail="Not authenticated")
+      return user
+
+  # Use it in an endpoint:
+  @router.get("/profile")
+  def get_profile(current_user: models.User = Depends(get_current_user)):
+      return current_user
+
+  EXPLANATION:
+    Depends(get_current_user)  → FastAPI calls get_current_user() automatically
+                                  and passes the result as current_user
+    This avoids repeating auth logic in every endpoint
+    If get_current_user raises an exception, the endpoint is NOT called
+
+
+  # Dependency with parameters (using a class):
+  class PaginationParams:
+      def __init__(self, skip: int = 0, limit: int = 10):
+          self.skip = skip
+          self.limit = limit
+
+  @router.get("/items")
+  def get_items(pagination: PaginationParams = Depends()):
+      return {"skip": pagination.skip, "limit": pagination.limit}
+
+
+================================================================================
+12. MIDDLEWARE
+================================================================================
+
+Middleware = code that runs before EVERY request and after EVERY response.
+
+  from fastapi import Request
+  import time
+
+  @app.middleware("http")
+  async def add_process_time_header(request: Request, call_next):
+      start_time = time.time()
+      response = await call_next(request)
+      process_time = time.time() - start_time
+      response.headers["X-Process-Time"] = str(process_time)
+      return response
+
+  LINE-BY-LINE:
+    @app.middleware("http")    → Register as HTTP middleware
+    async def ...              → Must be async
+    request: Request           → The incoming request object
+    call_next                  → Function to call the actual route handler
+    await call_next(request)   → Pass request to the route, get response back
+    response.headers[...]      → Add a custom header to EVERY response
+    return response            → Return the (possibly modified) response
+
+
+================================================================================
+13. BACKGROUND TASKS
+================================================================================
+
+Background tasks run AFTER the response is sent to the client.
+Use for: sending emails, processing files, logging, notifications.
+
+  from fastapi import BackgroundTasks
+
+  def send_welcome_email(email: str):
+      # This runs in the background
+      print(f"Sending email to {email}...")
+
+  @router.post("/register")
+  def register(
+      user: schemas.UserCreate,
+      background_tasks: BackgroundTasks,
+      db: Session = Depends(get_db)
+  ):
+      new_user = crud.create_user(db, user)
+      background_tasks.add_task(send_welcome_email, new_user.email)
+      return new_user   # ← Response sent immediately, email sends after
+
+  WORD-BY-WORD:
+    BackgroundTasks         → FastAPI's built-in background task manager
+    background_tasks        → Instance injected by FastAPI automatically
+    .add_task(func, *args)  → Schedule func to run after response is sent
+                              func = the function, *args = arguments to pass
+
+
+================================================================================
+14. AUTHENTICATION (JWT TOKENS)
+================================================================================
+
+JWT = JSON Web Token — a signed token that proves identity.
+
+  from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+  from jose import JWTError, jwt
+  from datetime import datetime, timedelta
+
+  SECRET_KEY = "your-super-secret-key-keep-this-safe"
+  ALGORITHM = "HS256"
+  ACCESS_TOKEN_EXPIRE_MINUTES = 30
+
+  WORD-BY-WORD:
+    OAuth2PasswordBearer    → FastAPI tool that extracts Bearer token from headers
+    OAuth2PasswordRequestForm → FastAPI schema for username + password login form
+    JWTError                → Exception for invalid JWT
+    jwt                     → JWT encode/decode library
+    SECRET_KEY              → Secret used to sign tokens (NEVER expose this!)
+    ALGORITHM = "HS256"     → Hashing algorithm (HS256 = HMAC + SHA256)
+    EXPIRE_MINUTES = 30     → Tokens expire after 30 minutes
+
+
+  oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/token")
+
+  WORD-BY-WORD:
+    tokenUrl="/auth/token"  → The URL where clients POST to get a token
+                              FastAPI uses this in Swagger docs for "Authorize" button
+
+
+  def create_access_token(data: dict):
+      to_encode = data.copy()
+      expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+      to_encode.update({"exp": expire})
+      return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+
+  LINE-BY-LINE:
+    data.copy()             → Copy the dict so we don't modify the original
+    timedelta(minutes=30)   → Create a 30-minute duration
+    to_encode.update({"exp": expire})  → Add "exp" (expiration) claim to token
+    jwt.encode(...)         → Create the JWT string
+    SECRET_KEY              → Sign with our secret
+    algorithm=ALGORITHM     → Using HS256
+
+
+  @app.post("/auth/token")
+  def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+      user = crud.authenticate_user(db, form_data.username, form_data.password)
+      if not user:
+          raise HTTPException(status_code=401, detail="Invalid credentials")
+      token = create_access_token({"sub": user.username})
+      return {"access_token": token, "token_type": "bearer"}
+
+  WORD-BY-WORD:
+    OAuth2PasswordRequestForm   → Expects form data with "username" and "password"
+    form_data.username          → The submitted username
+    "sub": user.username        → "sub" = subject claim (standard JWT claim)
+    token_type: "bearer"        → Standard OAuth2 response format
+
+
+  def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
+      try:
+          payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+          username = payload.get("sub")
+          if username is None:
+              raise HTTPException(status_code=401, detail="Invalid token")
+      except JWTError:
+          raise HTTPException(status_code=401, detail="Invalid token")
+      user = crud.get_user_by_username(db, username=username)
+      return user
+
+
+================================================================================
+15. FILE UPLOADS
+================================================================================
+
+  from fastapi import File, UploadFile
+  import shutil
+
+  @router.post("/upload")
+  async def upload_file(file: UploadFile = File(...)):
+      with open(f"uploads/{file.filename}", "wb") as buffer:
+          shutil.copyfileobj(file.file, buffer)
+      return {
+          "filename": file.filename,
+          "content_type": file.content_type,
+          "size": file.size
+      }
+
+  WORD-BY-WORD:
+    UploadFile       → FastAPI class for handling uploaded files
+    File(...)        → Declare as a file parameter (... = required)
+    file.filename    → Original filename from the client
+    file.content_type → MIME type (e.g., "image/jpeg", "application/pdf")
+    "wb"             → Write in Binary mode
+    shutil.copyfileobj(file.file, buffer)  → Copy uploaded content to disk
+    async def        → Use async for file I/O (non-blocking)
+
+
+================================================================================
+16. ERROR HANDLING
+================================================================================
+
+  from fastapi.exceptions import RequestValidationError
+  from fastapi.responses import JSONResponse
+
+  # Custom exception
+  class UserNotFoundError(Exception):
+      def __init__(self, user_id: int):
+          self.user_id = user_id
+
+  # Register handler for custom exception
+  @app.exception_handler(UserNotFoundError)
+  async def user_not_found_handler(request: Request, exc: UserNotFoundError):
+      return JSONResponse(
+          status_code=404,
+          content={"error": "User not found", "user_id": exc.user_id}
+      )
+
+  # Handler for validation errors (auto-raised by Pydantic)
+  @app.exception_handler(RequestValidationError)
+  async def validation_exception_handler(request: Request, exc: RequestValidationError):
+      return JSONResponse(
+          status_code=422,
+          content={"detail": exc.errors(), "message": "Validation failed"}
+      )
+
+  WORD-BY-WORD:
+    exception_handler(SomeException)  → Register a function to handle this exception type
+    JSONResponse(...)                  → Return a JSON HTTP response manually
+    exc.errors()                       → Get list of validation error details
+    HTTP 422                           → Unprocessable Entity (validation failed)
+
+
+================================================================================
+17. MICROSERVICES WITH FastAPI
+================================================================================
+
+Microservices = splitting your app into small, independent services.
+Each service has its own database, codebase, and deployment.
+
+EXAMPLE ARCHITECTURE:
+  ┌──────────────┐     HTTP/gRPC     ┌──────────────┐
+  │  API Gateway │ ──────────────── │  User Service │
+  │  (port 8000) │                  │  (port 8001)  │
+  └──────────────┘                  └──────────────┘
+         │                                  │
+         │ HTTP/gRPC           ┌──────────────┐
+         └──────────────────── │Order Service │
+                               │  (port 8002) │
+                               └──────────────┘
+
+─────────────────────────────────────────
+HOW SERVICES COMMUNICATE:
+─────────────────────────────────────────
+
+  # Service A calling Service B using httpx (async HTTP client)
+  import httpx
+
+  async def get_user_from_user_service(user_id: int):
+      async with httpx.AsyncClient() as client:
+          response = await client.get(f"http://user-service:8001/users/{user_id}")
+          if response.status_code == 200:
+              return response.json()
+          return None
+
+  WORD-BY-WORD:
+    httpx               → Async-capable HTTP client (like requests but async)
+    async with          → Open the HTTP client (and close it after the block)
+    httpx.AsyncClient() → Create an async HTTP client
+    await client.get()  → Send GET request asynchronously
+    response.json()     → Parse the response as JSON
+    "http://user-service:8001/..."  → In Docker, use service name as hostname
+
+
+─────────────────────────────────────────
+API GATEWAY PATTERN
+─────────────────────────────────────────
+
+  # The gateway routes requests to the right service
+  @app.get("/users/{user_id}")
+  async def proxy_get_user(user_id: int):
+      user = await get_user_from_user_service(user_id)
+      if not user:
+          raise HTTPException(status_code=404, detail="User not found")
+      return user
+
+
+─────────────────────────────────────────
+MESSAGE QUEUE (EVENT-DRIVEN MICROSERVICES)
+─────────────────────────────────────────
+
+  Services can also communicate via message queues (RabbitMQ, Kafka, Redis).
+  This is ASYNC communication — fire and forget.
+
+  import aio_pika  # Async RabbitMQ client
+
+  async def publish_event(event_type: str, data: dict):
+      connection = await aio_pika.connect_robust("amqp://localhost/")
+      async with connection:
+          channel = await connection.channel()
+          message = aio_pika.Message(
+              body=json.dumps({"event": event_type, "data": data}).encode()
+          )
+          await channel.default_exchange.publish(message, routing_key="events")
+
+  # Publish after creating user:
+  @router.post("/users")
+  async def create_user_endpoint(user: schemas.UserCreate, db: Session = Depends(get_db)):
+      new_user = crud.create_user(db, user)
+      await publish_event("user.created", {"user_id": new_user.id})
+      return new_user
+
+
+─────────────────────────────────────────
+DOCKER + MICROSERVICES (docker-compose.yml)
+─────────────────────────────────────────
+
+  version: "3.8"
+  services:
+    user-service:
+      build: ./user_service
+      ports:
+        - "8001:8000"
+      environment:
+        - DATABASE_URL=postgresql://user:pass@user-db:5432/users
+    
+    order-service:
+      build: ./order_service
+      ports:
+        - "8002:8000"
+      depends_on:
+        - user-service
+
+  WORD-BY-WORD:
+    services:           → List of services (each is a container)
+    build: ./folder     → Build Docker image from this folder
+    ports: "8001:8000"  → Map host port 8001 to container port 8000
+    environment:        → Set environment variables inside the container
+    depends_on:         → This service starts only after listed services start
+
+
+================================================================================
+18. ASYNC VS SYNC — WHEN TO USE WHICH
+================================================================================
+
+  SYNC endpoint:
+  def get_users(db: Session = Depends(get_db)):
+      return crud.get_users(db)
+
+  ASYNC endpoint:
+  async def get_users(db: Session = Depends(get_db)):
+      return await crud.get_users_async(db)
+
+  WHEN TO USE async def:
+    - Calling external APIs (httpx, aiohttp)
+    - Using async database drivers (asyncpg, databases library)
+    - File I/O operations
+    - WebSocket endpoints
+
+  WHEN TO USE def (sync):
+    - Standard SQLAlchemy queries (it's synchronous by default)
+    - CPU-bound tasks
+    - When you don't need to wait for external resources
+
+  IMPORTANT:
+    FastAPI runs sync def routes in a thread pool automatically.
+    So sync routes won't block the event loop — FastAPI handles it.
+    Don't use async def with regular SQLAlchemy — it will BLOCK the event loop!
+    For async DB, use SQLAlchemy 1.4+ async extension or asyncpg directly.
+
+
+================================================================================
+19. COMMON DECORATORS & KEYWORDS — QUICK REFERENCE
+================================================================================
+
+  DECORATOR / KEYWORD     PURPOSE / MEANING
+  ─────────────────────────────────────────────────────────────────────────
+  @app.get("/path")       Define a GET endpoint
+  @app.post("/path")      Define a POST endpoint
+  @app.put("/path")       Define a PUT endpoint (full update)
+  @app.patch("/path")     Define a PATCH endpoint (partial update)
+  @app.delete("/path")    Define a DELETE endpoint
+  @router.get(...)        Same but on a sub-router
+  Depends(func)           Inject a dependency (call func, pass result)
+  Query(...)              Declare a query parameter with validation
+  Path(...)               Declare a path parameter with validation
+  Body(...)               Declare a body parameter explicitly
+  Header(...)             Declare a header parameter
+  Cookie(...)             Declare a cookie parameter
+  File(...)               Declare a file upload parameter
+  Form(...)               Declare a form field
+  response_model=...      Define/validate/filter the response schema
+  status_code=...         Set the HTTP status code for success response
+  tags=[...]              Group endpoints in Swagger docs
+  summary="..."           Short description in Swagger
+  description="..."       Long description in Swagger
+  deprecated=True         Mark endpoint as deprecated in docs
+  include_in_schema=False Hide endpoint from docs (still accessible)
+
+
+  HTTP STATUS CODES REFERENCE:
+  ─────────────────────────────
+  200 OK                  → Success (GET, PUT, PATCH)
+  201 Created             → Resource created (POST)
+  204 No Content          → Success, no response body (DELETE)
+  400 Bad Request         → Client sent invalid data
+  401 Unauthorized        → Not authenticated
+  403 Forbidden           → Authenticated but not allowed
+  404 Not Found           → Resource doesn't exist
+  409 Conflict            → Resource already exists (duplicate)
+  422 Unprocessable       → Validation error (Pydantic)
+  500 Internal Server     → Server-side error
+
+
+================================================================================
+20. FULL WORKING EXAMPLE PROJECT
+================================================================================
+
+  # main.py — Run with: uvicorn main:app --reload
+
+  from fastapi import FastAPI, Depends, HTTPException, status
+  from fastapi.middleware.cors import CORSMiddleware
+  from sqlalchemy import create_engine, Column, Integer, String, Boolean, text
+  from sqlalchemy.ext.declarative import declarative_base
+  from sqlalchemy.orm import sessionmaker, Session
+  from pydantic import BaseModel
+  from typing import List, Optional
+
+  # ── Database Setup ──
+  DATABASE_URL = "postgresql://postgres:password@localhost:5432/mydb"
+  engine = create_engine(DATABASE_URL)
+  SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+  Base = declarative_base()
+
+  # ── Model ──
+  class UserDB(Base):
+      __tablename__ = "users"
+      id = Column(Integer, primary_key=True, index=True)
+      name = Column(String(100), nullable=False)
+      email = Column(String(100), unique=True)
+      is_active = Column(Boolean, default=True)
+
+  Base.metadata.create_all(bind=engine)
+
+  # ── Schemas ──
+  class UserCreate(BaseModel):
+      name: str
+      email: str
+
+  class UserOut(BaseModel):
+      id: int
+      name: str
+      email: str
+      is_active: bool
+      class Config:
+          orm_mode = True
+
+  # ── App ──
+  app = FastAPI(title="Demo API")
+  app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+  # ── Dependency ──
+  def get_db():
+      db = SessionLocal()
+      try:
+          yield db
+      finally:
+          db.close()
+
+  # ── Endpoints ──
+  @app.get("/users", response_model=List[UserOut])
+  def list_users(db: Session = Depends(get_db)):
+      return db.query(UserDB).all()
+
+  @app.get("/users/{user_id}", response_model=UserOut)
+  def get_user(user_id: int, db: Session = Depends(get_db)):
+      user = db.query(UserDB).filter(UserDB.id == user_id).first()
+      if not user:
+          raise HTTPException(status_code=404, detail="User not found")
+      return user
+
+  @app.post("/users", response_model=UserOut, status_code=201)
+  def create_user(user: UserCreate, db: Session = Depends(get_db)):
+      db_user = UserDB(name=user.name, email=user.email)
+      db.add(db_user)
+      db.commit()
+      db.refresh(db_user)
+      return db_user
+
+  @app.delete("/users/{user_id}", status_code=204)
+  def delete_user(user_id: int, db: Session = Depends(get_db)):
+      user = db.query(UserDB).filter(UserDB.id == user_id).first()
+      if not user:
+          raise HTTPException(status_code=404, detail="User not found")
+      db.delete(user)
+      db.commit()
+
+  # ── Calling a PostgreSQL stored function ──
+  @app.get("/stats/user-count")
+  def user_count(db: Session = Depends(get_db)):
+      result = db.execute(text("SELECT COUNT(*) FROM users"))
+      count = result.scalar()
+      return {"total_users": count}
+
+
+================================================================================
+QUICK CHEAT SHEET
+================================================================================
+
+  TASK                           CODE
+  ─────────────────────────────────────────────────────────────────
+  GET all records                db.query(Model).all()
+  GET by ID                      db.query(Model).filter(Model.id == id).first()
+  GET with filter                db.query(Model).filter(Model.field == val).all()
+  GET with multiple filters      .filter(and_(cond1, cond2))
+  GET with OR                    .filter(or_(cond1, cond2))
+  GET sorted                     .order_by(Model.field.desc())
+  GET paginated                  .offset(skip).limit(limit).all()
+  CREATE                         db.add(obj); db.commit(); db.refresh(obj)
+  UPDATE                         setattr(obj, 'field', val); db.commit()
+  DELETE                         db.delete(obj); db.commit()
+  COUNT                          db.query(func.count(Model.id)).scalar()
+  RAW SQL                        db.execute(text("SELECT ..."), {params})
+  CALL FUNCTION                  db.execute(text("SELECT my_func(:p)"), {"p": val})
+  CALL PROCEDURE                 db.execute(text("CALL my_proc(:p)"), {"p": val})
+
+
+================================================================================
+END OF GUIDE
+================================================================================
+Created for comprehensive learning of FastAPI + PostgreSQL + Microservices.
+Every concept explained word-by-word for deep understanding.
+================================================================================
